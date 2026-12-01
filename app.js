@@ -116,7 +116,7 @@ async function viewCase(id) {
         <p class="locked-note">Pagamento via Mercado Pago — Pix, cartão ou boleto</p>
       </div>` : `
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-        <button class="btn btn-primary" id="pdfBtn">✦ Baixar PDF do caso</button>
+        <button class="btn btn-primary" id="zipBtn">✦ Baixar arquivos do caso (.zip)</button>
       </div>
 
       ${c.solution ? `
@@ -233,8 +233,77 @@ async function viewCase(id) {
     }
   }
 
-  const pdfBtn = document.getElementById('pdfBtn');
-  if (pdfBtn) pdfBtn.onclick = () => exportPDF(c);
+  const zipBtn = document.getElementById('zipBtn');
+  if (zipBtn) zipBtn.onclick = () => exportZip(c);
+}
+
+/* ============ Exportar ZIP com os anexos do caso ============ */
+const MIME_EXT = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg',
+  'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a',
+  'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+  'application/pdf': 'pdf',
+  'text/plain': 'txt', 'text/markdown': 'md', 'text/csv': 'csv', 'application/json': 'json',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx'
+};
+
+function attachmentFilename(a, index) {
+  let name = a.name || `arquivo-${index + 1}`;
+  // Se o arquivo não tem extensão, deduz pelo tipo MIME
+  if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
+    const ext = MIME_EXT[a.type] || 'bin';
+    name += '.' + ext;
+  }
+  return name;
+}
+
+async function exportZip(c) {
+  if (typeof JSZip === 'undefined') { toast('Biblioteca ZIP não carregada. Verifique sua conexão.'); return; }
+  const zip = new JSZip();
+
+  // Ficha do caso como .txt
+  const info = [
+    'VESTIGIUM — DOSSIÊ DO CASO',
+    '='.repeat(40),
+    `Título:    ${c.title}`,
+    `Categoria: ${c.category || '—'}`,
+    `Status:    ${(STATUS[c.status] || {}).label || c.status || '—'}`,
+    `Data:      ${fmtDate(c.createdAt)}`,
+    `Acesso:    ${c.free ? 'Grátis' : 'Pago — ' + fmtMoney(c.price)}`,
+    '',
+    'DESCRIÇÃO DO CASO',
+    '-'.repeat(40),
+    c.description || '',
+    '',
+    'ANEXOS INCLUSOS NESTE ARQUIVO',
+    '-'.repeat(40),
+    ...(c.attachments || []).map((a, i) => `${i + 1}. ${attachmentFilename(a, i)} (${fmtSize(a.size || 0)})`)
+  ].join('\n');
+  zip.file('FICHA_DO_CASO.txt', info);
+
+  // Anexos em seus formatos originais
+  const seen = {};
+  (c.attachments || []).forEach((a, i) => {
+    let name = attachmentFilename(a, i);
+    if (seen[name]) {
+      const dot = name.lastIndexOf('.');
+      name = dot > 0 ? `${name.slice(0, dot)}-${i + 1}${name.slice(dot)}` : `${name}-${i + 1}`;
+    }
+    seen[name] = true;
+    zip.file(name, dataURLToBlob(a.data));
+  });
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `vestigium-${(c.title || 'caso').toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.zip`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast('ZIP gerado! Verifique seus downloads.');
 }
 
 /* ============ PDF Export ============ */
