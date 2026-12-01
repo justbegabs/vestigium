@@ -77,12 +77,13 @@ const server = http.createServer(async (req, res) => {
           }],
           external_reference: caseId,
           back_urls: {
-            success: `${PUBLIC_URL}/#/caso/${caseId}?payment=success&payment_id={payment_id}`,
-            failure: `${PUBLIC_URL}/#/caso/${caseId}?payment=failure`,
-            pending: `${PUBLIC_URL}/#/caso/${caseId}?payment=pending`
+            success: `${PUBLIC_URL}/?c=${encodeURIComponent(caseId)}&payment=success`,
+            failure: `${PUBLIC_URL}/?c=${encodeURIComponent(caseId)}&payment=failure`,
+            pending: `${PUBLIC_URL}/?c=${encodeURIComponent(caseId)}&payment=pending`
           },
-          auto_return: 'approved',
-          notification_url: `${PUBLIC_URL}/api/webhook`
+          // auto_return exige back_urls públicas HTTPS — desativado em localhost
+          ...(PUBLIC_URL.startsWith('https://') ? { auto_return: 'approved' } : {}),
+          ...(PUBLIC_URL.startsWith('https://') ? { notification_url: `${PUBLIC_URL}/api/webhook` } : {})
         })
       });
       const pref = await mpRes.json();
@@ -100,6 +101,13 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     console.log('[webhook]', JSON.stringify(body));
     return sendJSON(res, 200, { ok: true });
+  }
+
+  // Verificação de senha do admin (define ADMIN_PASSWORD no .env)
+  if (pathname === '/api/admin-check' && req.method === 'POST') {
+    const { password } = await readBody(req);
+    const expected = process.env.ADMIN_PASSWORD || 'vestigium';
+    return sendJSON(res, 200, { ok: password === expected });
   }
 
   // Confirma status do pagamento após retorno do checkout

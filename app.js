@@ -97,6 +97,8 @@ async function seedIfEmpty() {
     free: true,
     category: 'Homicídio',
     status: 'unsolved',
+    solution: 'Testemunha',
+    solutionNote: 'A testemunha "confirmou" uma versão que não poderia ter presenciado — ela estava na cena, não do lado de fora. Ela é a cúmplice.',
     description: `Fragmentos de uma história inconclusiva.\n\nO suspeito apresentou três versões diferentes do mesmo álibi em depoimentos separados por apenas 40 minutos. A única testemunha confirma uma das versões — mas não deveria poder ter visto nada.\n\nReconstrua a linha do tempo e encontre a contradição.`,
     createdAt: now - 86400000 * 6,
     attachments: [
@@ -111,6 +113,8 @@ async function seedIfEmpty() {
     free: false,
     category: 'Quarto trancado',
     status: 'progress',
+    solution: 'Camareira',
+    solutionNote: 'A camareira tinha a cópia da chave mestra e entrou antes do check-in. "Sr. Ninguém" já estava morto quando a porta foi trancada por dentro.',
     description: `Um ambiente. Diversas inconsistências.\n\nO corpo foi encontrado no quarto 07 do hotel decaído. Porta trancada por dentro, janelas lacradas. Ainda assim, alguém saiu — ou nunca entrou.\n\nAnalise a planta e os registros para resolver.`,
     createdAt: now - 86400000 * 4,
     attachments: [
@@ -124,6 +128,8 @@ async function seedIfEmpty() {
     free: true,
     category: 'Evidência sonora',
     status: 'solved',
+    solution: 'O sócio',
+    solutionNote: 'O sócio da vítima era quem "sabia demais" sobre o depósito. O áudio 03 gravou a própria confissão.',
     description: `Mensagens que revelam mais do que parecem.\n\nTrês gravações recuperadas de um celular danificado. A voz da vítima fala de "encontros" e de alguém que "sabia demais".\n\nCaso resolvido — confira a resolução nos anexos.`,
     createdAt: now - 86400000 * 2,
     attachments: [
@@ -137,6 +143,8 @@ async function seedIfEmpty() {
     free: false,
     category: 'Homicídio',
     status: 'unsolved',
+    solution: 'Moradora do 302',
+    solutionNote: 'A moradora do 302 descreveu o cheiro de perfume na cena — algo que só quem entrou no apartamento saberia.',
     description: `Quatro relatos. Uma verdade.\n\nQuatro moradores do prédio alegam não ter visto nada — mas cada um descreve um detalhe impossível de conhecer sem ter estado na cena.\n\nCruze os depoimentos e descubra quem mente.`,
     createdAt: now - 86400000,
     attachments: []
@@ -264,22 +272,34 @@ async function viewCase(id) {
         <p>Este é um caso pago. Desbloqueie para ver a descrição completa, todos os documentos, fotos e baixar o PDF.</p>
         <div class="price">${fmtMoney(c.price)}</div>
         <button class="btn btn-primary" id="buyBtn">Desbloquear caso</button>
-        <p class="locked-note">Pagamento simulado — integração real requer gateway (Stripe, Mercado Pago etc.)</p>
+        <p class="locked-note">Pagamento via Mercado Pago — Pix, cartão ou boleto</p>
       </div>` : `
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
         <button class="btn btn-primary" id="pdfBtn">✦ Baixar PDF do caso</button>
-        <a class="btn btn-ghost" href="#/editar/${c.id}">✒ Editar caso</a>
-        <button class="btn btn-danger" id="delBtn">✕ Excluir</button>
       </div>
+
+      ${c.solution ? `
+      <div class="guess-panel">
+        <h3 class="section-title" style="margin-top:0">◈ Sua conclusão</h3>
+        <p>Quem é o culpado? Digite o nome e confirme para verificar.</p>
+        <div class="guess-row">
+          <input class="search-input" id="guessInput" placeholder="Nome do culpado...">
+          <button class="btn btn-primary" id="guessBtn">Verificar</button>
+        </div>
+        <div id="guessResult"></div>
+      </div>` : ''}
 
       ${images.length ? `<h3 class="section-title">◈ Fotos (${images.length})</h3><div class="attach-grid">
         ${images.map(a => `
-          <div class="attach-item">
+          <div class="attach-item" data-att="${a.id}">
             <img src="${a.data}" alt="${esc(a.name)}">
             <div class="attach-info">
               <div class="attach-name">${esc(a.name)}</div>
               <div class="attach-size">${fmtSize(a.size || 0)}</div>
-              <div class="attach-actions"><a class="btn btn-ghost btn-sm" href="${a.data}" download="${esc(a.name)}">Baixar</a></div>
+              <div class="attach-actions">
+                <button class="btn btn-ghost btn-sm att-view" data-att="${a.id}">Visualizar</button>
+                <a class="btn btn-ghost btn-sm" href="${a.data}" download="${esc(a.name)}">Baixar</a>
+              </div>
             </div>
           </div>`).join('')}
       </div>` : ''}
@@ -293,11 +313,36 @@ async function viewCase(id) {
                 <div class="file-name">${esc(a.name)}</div>
                 <div class="file-size">${fmtSize(a.size || 0)} · ${esc(a.type || 'arquivo')}</div>
               </div>
+              <button class="btn btn-ghost btn-sm att-view" data-att="${a.id}">Abrir</button>
               <a class="btn btn-ghost btn-sm" href="${a.data}" download="${esc(a.name)}">Baixar</a>
             </div>`).join('')}
         </div>` : ''}
     `}
   `;
+
+  // Preview de anexos no site (modal)
+  document.querySelectorAll('.att-view').forEach(btn =>
+    btn.onclick = () => {
+      const a = attachments.find(x => x.id === btn.dataset.att);
+      if (a) previewAttachment(a);
+    });
+  document.querySelectorAll('.attach-item img').forEach(img =>
+    img.onclick = () => {
+      const a = attachments.find(x => x.id === img.parentElement.dataset.att);
+      if (a) previewAttachment(a);
+    });
+
+  // Verificação de culpado
+  const guessBtn = document.getElementById('guessBtn');
+  if (guessBtn) guessBtn.onclick = () => {
+    const g = document.getElementById('guessInput').value;
+    const res = document.getElementById('guessResult');
+    if (!g.trim()) return;
+    const ok = normalize(g) === normalize(c.solution);
+    res.innerHTML = ok
+      ? `<div class="guess-ok">✓ Correto! <strong>${esc(c.solution)}</strong> é o culpado.<br><span style="font-size:.85rem">${esc(c.solutionNote || 'Caso encerrado. Excelente investigação.')}</span></div>`
+      : `<div class="guess-fail">✕ Incorreto. Analise os vestígios novamente.</div>`;
+  };
 
   const buyBtn = document.getElementById('buyBtn');
   if (buyBtn) buyBtn.onclick = async () => {
@@ -348,15 +393,145 @@ async function viewCase(id) {
 
   const pdfBtn = document.getElementById('pdfBtn');
   if (pdfBtn) pdfBtn.onclick = () => exportPDF(c);
+}
 
-  const delBtn = document.getElementById('delBtn');
-  if (delBtn) delBtn.onclick = async () => {
-    if (confirm('Excluir este caso permanentemente?')) {
-      await dbDelete('cases', c.id);
-      location.hash = '#/';
-      toast('Caso excluído.');
-    }
+/* ============ Preview de anexos (modal) ============ */
+const normalize = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+
+function dataURLToBlob(dataUrl) {
+  const [head, body] = dataUrl.split(',');
+  const mime = (head.match(/data:(.*?);/) || [])[1] || 'application/octet-stream';
+  if (head.includes('base64')) {
+    const bin = atob(body);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+  return new Blob([decodeURIComponent(body)], { type: mime });
+}
+
+function previewAttachment(a) {
+  let content;
+  const isText = a.type === 'text/plain' || /\.txt$/i.test(a.name) || a.type?.startsWith('text/');
+
+  if (isImage(a)) {
+    content = `<img class="preview-img" src="${a.data}" alt="${esc(a.name)}">`;
+  } else if (isText) {
+    let text;
+    try { text = a.data.includes('base64') ? atob(a.data.split(',')[1]) : decodeURIComponent(a.data.split(',')[1]); }
+    catch { text = '(não foi possível decodificar)'; }
+    content = `<pre class="preview-text">${esc(text)}</pre>`;
+  } else {
+    // PDF e outros: iframe via blob URL
+    const blobUrl = URL.createObjectURL(dataURLToBlob(a.data));
+    content = `<iframe class="preview-frame" src="${blobUrl}" title="${esc(a.name)}"></iframe>`;
+  }
+
+  const modal = document.createElement('div');
+  modal.className = 'modal-backdrop';
+  modal.innerHTML = `
+    <div class="modal">
+      <div class="modal-head">
+        <span class="modal-title">${esc(a.name)}</span>
+        <button class="modal-close">✕</button>
+      </div>
+      <div class="modal-body">${content}</div>
+    </div>`;
+  document.body.appendChild(modal);
+  const close = () => modal.remove();
+  modal.querySelector('.modal-close').onclick = close;
+  modal.onclick = e => { if (e.target === modal) close(); };
+  document.addEventListener('keydown', function esc2(e) {
+    if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc2); }
+  });
+}
+
+/* ============ Admin ============ */
+const isAdmin = () => sessionStorage.getItem('vestigium_admin') === '1';
+
+async function checkAdminPassword(pw) {
+  try {
+    const r = await fetch('/api/admin-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    });
+    return (await r.json()).ok === true;
+  } catch {
+    // Sem servidor rodando (modo estático): senha local fixa
+    return pw === 'vestigium';
+  }
+}
+
+async function viewAdmin() {
+  if (!isAdmin()) {
+    app.innerHTML = `
+      <div class="form-card" style="max-width:420px">
+        <h2>Acesso Restrito</h2>
+        <p style="color:var(--text-muted);font-size:.9rem;margin-bottom:18px">Área de administração dos casos. Digite a senha de administrador.</p>
+        <form id="adminLogin">
+          <div class="form-group">
+            <label>Senha</label>
+            <input type="password" name="pw" required autofocus placeholder="••••••••">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+          <a href="#/" class="btn btn-ghost btn-block" style="margin-top:8px">Voltar aos casos</a>
+        </form>
+      </div>`;
+    document.getElementById('adminLogin').onsubmit = async e => {
+      e.preventDefault();
+      const ok = await checkAdminPassword(new FormData(e.target).get('pw'));
+      if (ok) { sessionStorage.setItem('vestigium_admin', '1'); viewAdmin(); toast('Acesso liberado.'); }
+      else toast('Senha incorreta.');
+    };
+    return;
+  }
+
+  const cases = await dbGetAll('cases');
+  cases.sort((a, b) => b.createdAt - a.createdAt);
+  const numbers = caseNumbers(cases);
+
+  app.innerHTML = `
+    <section class="hero" style="padding-bottom:20px">
+      <div class="panel-label">Administração</div>
+      <h1 style="font-size:1.5rem">Gerenciar Casos</h1>
+      <p>Edite, publique ou remova arquivos do sistema.</p>
+    </section>
+    <div style="display:flex;gap:10px;margin-bottom:18px">
+      <a class="btn btn-primary" href="#/novo">+ Publicar novo caso</a>
+      <button class="btn btn-ghost" id="logoutBtn">Sair do modo admin</button>
+    </div>
+    <div class="admin-list">
+      ${cases.length ? cases.map(c => `
+        <div class="admin-item">
+          <div class="info">
+            <div class="title"><span class="case-number" style="display:inline;margin-right:8px">${numbers[c.id]}</span>${esc(c.title)}</div>
+            <div class="meta">
+              ${statusBadge(c.status || 'unsolved')}
+              ${c.free ? '<span class="badge badge-free">Grátis</span>' : `<span class="badge badge-paid">${fmtMoney(c.price)}</span>`}
+              · ${(c.attachments || []).length} anexo(s) · ${fmtDate(c.createdAt)}
+            </div>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="#/caso/${c.id}">Ver</a>
+          <a class="btn btn-ghost btn-sm" href="#/editar/${c.id}">✒ Editar</a>
+          <button class="btn btn-danger btn-sm adm-del" data-id="${c.id}">✕</button>
+        </div>`).join('')
+      : `<div class="empty"><div class="big">◈</div><p>Nenhum caso publicado ainda.</p></div>`}
+    </div>`;
+
+  document.getElementById('logoutBtn').onclick = () => {
+    sessionStorage.removeItem('vestigium_admin');
+    location.hash = '#/';
+    toast('Sessão de administrador encerrada.');
   };
+  document.querySelectorAll('.adm-del').forEach(b => b.onclick = async () => {
+    const c = cases.find(x => x.id === b.dataset.id);
+    if (confirm(`Excluir "${c.title}" permanentemente?`)) {
+      await dbDelete('cases', c.id);
+      toast('Caso excluído.');
+      viewAdmin();
+    }
+  });
 }
 
 /* ============ Form (novo / editar) ============ */
@@ -400,6 +575,16 @@ function viewForm(editId) {
         <div class="form-group">
           <label>Descrição / enigma *</label>
           <textarea name="description" required placeholder="Descreva o caso, as circunstâncias do crime e o mistério a ser resolvido..."></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Solução (nome do culpado)</label>
+            <input name="solution" placeholder="Ex: Sr. Almeida">
+          </div>
+          <div class="form-group">
+            <label>Nota de resolução (exibida ao acertar)</label>
+            <input name="solutionNote" placeholder="Ex: Ele sabia da adaga porque...">
+          </div>
         </div>
 
         <h3 class="section-title">Anexos (fotos, PDFs, documentos)</h3>
@@ -455,6 +640,8 @@ function viewForm(editId) {
       price: free ? 0 : parseFloat(fd.get('price')) || 0,
       free,
       status: fd.get('status'),
+      solution: fd.get('solution').trim(),
+      solutionNote: fd.get('solutionNote').trim(),
       description: fd.get('description').trim(),
       createdAt: editId ? (await dbGetAll('cases')).find(c => c.id === editId)?.createdAt || Date.now() : Date.now(),
       attachments: [...pendingFiles]
@@ -474,6 +661,8 @@ function viewForm(editId) {
       f.price.value = c.price || 0;
       f.free.checked = c.free;
       f.status.value = c.status || 'unsolved';
+      f.solution.value = c.solution || '';
+      f.solutionNote.value = c.solutionNote || '';
       f.description.value = c.description || '';
       pendingFiles = [...(c.attachments || [])];
       renderUploadList();
@@ -580,14 +769,26 @@ function router() {
   const mCase = hash.match(/^#\/caso\/(.+)$/);
   const mEdit = hash.match(/^#\/editar\/(.+)$/);
   if (mCase) viewCase(mCase[1]);
-  else if (mEdit) viewForm(mEdit[1]);
-  else if (hash === '#/novo') viewForm(null);
+  else if (hash === '#/admin') viewAdmin();
+  else if (mEdit || hash === '#/novo') {
+    if (!isAdmin()) { location.hash = '#/admin'; return; }
+    viewForm(mEdit ? mEdit[1] : null);
+  }
   else viewHome();
 }
 
 window.addEventListener('hashchange', router);
 
 (async () => {
+  // Retorno do Mercado Pago: /?c=<caseId>&payment=<status>&payment_id=<id>&status=<mp_status>
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('c')) {
+    pendingPayment = {
+      status: qs.get('payment') || qs.get('status') || qs.get('collection_status'),
+      payment_id: qs.get('payment_id') || qs.get('collection_id')
+    };
+    history.replaceState(null, '', location.pathname + '#/caso/' + qs.get('c'));
+  }
   await seedIfEmpty();
   router();
 })();
