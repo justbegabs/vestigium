@@ -147,16 +147,12 @@ function viewForm(editId) {
           <label>Descrição / enigma *</label>
           <textarea name="description" required placeholder="Descreva o caso, as circunstâncias do crime e o mistério a ser resolvido..."></textarea>
         </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Solução (nome do culpado)</label>
-            <input name="solution" placeholder="Ex: Sr. Almeida">
-          </div>
-          <div class="form-group">
-            <label>Nota de resolução (exibida ao acertar)</label>
-            <input name="solutionNote" placeholder="Ex: Ele sabia da adaga porque...">
-          </div>
-        </div>
+        <h3 class="section-title">Perguntas do enigma</h3>
+        <p style="color:var(--text-muted);font-size:.85rem;margin-bottom:14px">
+          Adicione quantas perguntas quiser — o jogador responde uma a uma e recebe a nota de resolução ao acertar.
+        </p>
+        <div id="qList"></div>
+        <button type="button" class="btn btn-ghost" id="addQBtn" style="margin-bottom:20px">+ Adicionar pergunta</button>
 
         <h3 class="section-title">Anexos (fotos, PDFs, documentos)</h3>
         <div class="dropzone" id="dropzone">
@@ -199,6 +195,32 @@ function viewForm(editId) {
       b.onclick = () => { pendingFiles.splice(+b.dataset.i, 1); renderUploadList(); });
   }
 
+  // Perguntas dinâmicas
+  function addQuestionRow(q = { question: '', answer: '', note: '' }) {
+    const row = document.createElement('div');
+    row.className = 'q-row';
+    row.innerHTML = `
+      <div class="q-fields">
+        <input class="q-question" placeholder="Pergunta — Ex: Quem é o culpado?" value="${esc(q.question)}">
+        <input class="q-answer" placeholder="Resposta esperada — Ex: Sr. Almeida" value="${esc(q.answer)}">
+        <input class="q-note" placeholder="Nota exibida ao acertar (opcional)" value="${esc(q.note || '')}">
+      </div>
+      <button type="button" class="btn btn-danger btn-sm q-remove">✕</button>`;
+    row.querySelector('.q-remove').onclick = () => row.remove();
+    document.getElementById('qList').appendChild(row);
+  }
+
+  function collectQuestions() {
+    return [...document.querySelectorAll('#qList .q-row')].map(r => ({
+      question: r.querySelector('.q-question').value.trim(),
+      answer: r.querySelector('.q-answer').value.trim(),
+      note: r.querySelector('.q-note').value.trim()
+    })).filter(q => q.question && q.answer);
+  }
+
+  document.getElementById('addQBtn').onclick = () => addQuestionRow();
+  if (!isEdit) addQuestionRow(); // novo caso já começa com uma pergunta
+
   document.getElementById('caseForm').onsubmit = async e => {
     e.preventDefault();
     await editLoaded;
@@ -210,8 +232,7 @@ function viewForm(editId) {
       price: free ? 0 : parseFloat(fd.get('price')) || 0,
       free,
       status: fd.get('status'),
-      solution: fd.get('solution').trim(),
-      solutionNote: fd.get('solutionNote').trim(),
+      questions: collectQuestions(),
       description: fd.get('description').trim(),
       attachments: [...pendingFiles]
     };
@@ -234,9 +255,12 @@ function viewForm(editId) {
       f.price.value = c.price || 0;
       f.free.checked = c.free;
       f.status.value = c.status || 'unsolved';
-      f.solution.value = c.solution || '';
-      f.solutionNote.value = c.solutionNote || '';
       f.description.value = c.description || '';
+      // Compat: migra solução única antiga para formato de perguntas
+      const qs = (c.questions && c.questions.length)
+        ? c.questions
+        : (c.solution ? [{ question: 'Quem é o culpado?', answer: c.solution, note: c.solutionNote || '' }] : []);
+      qs.forEach(q => addQuestionRow(q));
       pendingFiles = [...(c.attachments || [])];
       renderUploadList();
     }).catch(() => toast('Erro ao carregar caso.'));

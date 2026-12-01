@@ -129,6 +129,7 @@ const server = http.createServer(async (req, res) => {
         title: String(c.title), category: String(c.category || ''),
         price: c.free ? 0 : Number(c.price) || 0,
         free: !!c.free, status: c.status || 'unsolved',
+        questions: Array.isArray(c.questions) ? c.questions : [],
         solution: String(c.solution || ''), solutionNote: String(c.solutionNote || ''),
         description: String(c.description),
         createdAt: c.createdAt || Date.now(),
