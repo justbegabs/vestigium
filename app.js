@@ -92,29 +92,54 @@ async function seedIfEmpty() {
   const now = Date.now();
   await dbPut('cases', {
     id: 'seed1',
-    title: 'O Assassinato da Dama de Prata',
+    title: 'O Último Álibi',
     price: 0,
     free: true,
-    category: 'Clássico',
-    description: `Na noite de 14 de outubro de 1923, a socialite Helena Vasques foi encontrada morta em seu camarote particular durante um baile de caridade.\n\nA vítima foi esfaqueada com uma adaga de prata — peça que nunca foi encontrada. Três convidados estavam no corredor no momento do crime, mas todos alegam não ter visto nada.\n\n**Sua missão:** descubra quem é o culpado usando as pistas e documentos anexados.`,
-    createdAt: now - 86400000 * 5,
+    category: 'Homicídio',
+    status: 'unsolved',
+    description: `Fragmentos de uma história inconclusiva.\n\nO suspeito apresentou três versões diferentes do mesmo álibi em depoimentos separados por apenas 40 minutos. A única testemunha confirma uma das versões — mas não deveria poder ter visto nada.\n\nReconstrua a linha do tempo e encontre a contradição.`,
+    createdAt: now - 86400000 * 6,
     attachments: [
-      { id: uid(), name: 'relatorio_policial.txt', type: 'text/plain', size: 420, data: dataURI('text/plain', 'RELATÓRIO POLICIAL — Caso 1923-014\n\nVítima: Helena Vasques, 34 anos.\nCausa: ferimento perfuro-inciso no tórax.\nArma provável: adaga de prata (não encontrada).\nSuspeitos presentes no corredor:\n- Sr. Almeida (marido)\n- Srta. Beatriz (irmã)\n- Dr. Fontoura (médico)\n\nObservação: o mordomo declara ter visto uma figura de capa no fim do corredor às 23h40.') },
-      { id: uid(), name: 'pista_daga.txt', type: 'text/plain', size: 210, data: dataURI('text/plain', 'PISTA — A adaga de prata pertencia originalmente à família Vasques e foi dada de presente de casamento à vítima. O único que sabia do presente era o marido.') }
+      { id: uid(), name: 'depoimento_1.txt', type: 'text/plain', size: 300, data: dataURI('text/plain', 'DEPOIMENTO #1 — "Eu estava no teatro das 20h às 23h. Vi a peça inteira. Tenho o ingresso comigo."') },
+      { id: uid(), name: 'depoimento_2.txt', type: 'text/plain', size: 300, data: dataURI('text/plain', 'DEPOIMENTO #2 — "Cheguei ao teatro às 20h30. Perdi o começo da peça porque o trânsito estava parado."') }
     ]
   });
   await dbPut('cases', {
     id: 'seed2',
-    title: 'O Enigma do Farol Abandonado',
-    price: 14.90,
+    title: 'Quarto 07',
+    price: 9.90,
     free: false,
-    category: 'Moderno',
-    description: `Em 2021, um pescador foi encontrado sem vida dentro do farol abandonado de Pedra Negra. Não há sinais de arrombamento e as portas estavam trancadas por dentro.\n\nO relatório toxicológico aponta para uma substância rara. Dois amigos da vítima tiveram acesso ao farol naquela noite.\n\n**Sua missão:** analise os laudos e descubra a verdade.`,
+    category: 'Quarto trancado',
+    status: 'progress',
+    description: `Um ambiente. Diversas inconsistências.\n\nO corpo foi encontrado no quarto 07 do hotel decaído. Porta trancada por dentro, janelas lacradas. Ainda assim, alguém saiu — ou nunca entrou.\n\nAnalise a planta e os registros para resolver.`,
+    createdAt: now - 86400000 * 4,
+    attachments: [
+      { id: uid(), name: 'registro_hotel.txt', type: 'text/plain', size: 250, data: dataURI('text/plain', 'REGISTRO DO HOTEL — Quarto 07 ocupado por "Sr. Ninguém" (documento falso). Pagamento em dinheiro. Último serviço de quarto: 19h40.') }
+    ]
+  });
+  await dbPut('cases', {
+    id: 'seed3',
+    title: 'Vozes no Arquivo',
+    price: 0,
+    free: true,
+    category: 'Evidência sonora',
+    status: 'solved',
+    description: `Mensagens que revelam mais do que parecem.\n\nTrês gravações recuperadas de um celular danificado. A voz da vítima fala de "encontros" e de alguém que "sabia demais".\n\nCaso resolvido — confira a resolução nos anexos.`,
     createdAt: now - 86400000 * 2,
     attachments: [
-      { id: uid(), name: 'laudo_toxicologico.txt', type: 'text/plain', size: 380, data: dataURI('text/plain', 'LAUDO TOXICOLÓGICO\n\nSubstância detectada: tetrodotoxina (toxina de baiacu).\nConcentração: letal.\nTempo estimado de ingestão: entre 21h e 23h.\nObservação: substância não é comercializada no Brasil; suspeita-se contrabando.') },
-      { id: uid(), name: 'testemunha.txt', type: 'text/plain', size: 260, data: dataURI('text/plain', 'TESTEMUNHA — "Vi o André sozinho no farol por volta das 22h. Ele parecia nervoso e guardava algo no bolso. O Caio chegou depois, uns 40 minutos."') }
+      { id: uid(), name: 'transcricao.txt', type: 'text/plain', size: 320, data: dataURI('text/plain', 'TRANSCRIÇÃO — Áudio 03\n\n"...ele descobriu o que eu fazia no depósito. Se ele abrir a boca, eu perco tudo. Amanhã eu resolvo isso."') }
     ]
+  });
+  await dbPut('cases', {
+    id: 'seed4',
+    title: 'Sem Testemunhas',
+    price: 14.90,
+    free: false,
+    category: 'Homicídio',
+    status: 'unsolved',
+    description: `Quatro relatos. Uma verdade.\n\nQuatro moradores do prédio alegam não ter visto nada — mas cada um descreve um detalhe impossível de conhecer sem ter estado na cena.\n\nCruze os depoimentos e descubra quem mente.`,
+    createdAt: now - 86400000,
+    attachments: []
   });
 }
 
@@ -125,40 +150,78 @@ function dataURI(mime, text) {
 /* ============ Views ============ */
 const app = document.getElementById('app');
 
+const STATUS = {
+  unsolved: { label: 'Unsolved', cls: 'badge-unsolved' },
+  progress: { label: 'In Progress', cls: 'badge-progress' },
+  solved: { label: 'Solved', cls: 'badge-solved' }
+};
+const statusBadge = s => STATUS[s] ? `<span class="badge ${STATUS[s].cls}">${STATUS[s].label}</span>` : '';
+
+let homeFilter = { q: '', status: 'all' };
+
 async function viewHome() {
   const cases = await dbGetAll('cases');
   cases.sort((a, b) => b.createdAt - a.createdAt);
+  const numbers = caseNumbers(cases);
 
   app.innerHTML = `
     <section class="hero">
-      <img class="hero-sigil" src="assets/sigilo-1.jpg" alt="sigilo">
-      <h1>ENIGMAS</h1>
-      <div class="ornament">◇ ─── ◆ ─── ◇</div>
-      <p>Casos de assassinato para investigar. Descubra o culpado.</p>
+      <div class="panel-label">Central de Investigação</div>
+      <h1>Fragmentos da verdade.</h1>
+      <p>Acesse os arquivos, examine os vestígios e reconstrua aquilo que foi perdido.</p>
     </section>
-    ${cases.length ? `<div class="case-grid">${cases.map(caseCard).join('')}</div>`
-      : `<div class="empty"><div class="big">◈</div><p>Nenhum caso publicado ainda.</p><a class="btn btn-primary" href="#/novo" style="margin-top:16px">Criar primeiro caso</a></div>`}
+    <div class="search-panel">
+      <div class="panel-label"><span>Busca de Arquivos</span><span class="search-icon">⌕</span></div>
+      <input class="search-input" id="searchInput" placeholder="Pesquisar casos, vestígios..." value="${esc(homeFilter.q)}">
+      <div class="filter-chips">
+        <button class="chip ${homeFilter.status === 'all' ? 'active' : ''}" data-s="all">Todos</button>
+        <button class="chip ${homeFilter.status === 'unsolved' ? 'active' : ''}" data-s="unsolved">Não resolvidos</button>
+        <button class="chip chip-solved ${homeFilter.status === 'solved' ? 'active' : ''}" data-s="solved">Resolvidos</button>
+      </div>
+    </div>
+    <div id="caseGrid"></div>
   `;
+
+  function render() {
+    const q = homeFilter.q.toLowerCase();
+    const list = cases.filter(c =>
+      (homeFilter.status === 'all' || c.status === homeFilter.status || (homeFilter.status === 'unsolved' && !c.status)) &&
+      (!q || (c.title + ' ' + c.description).toLowerCase().includes(q))
+    );
+    document.getElementById('caseGrid').innerHTML = list.length
+      ? `<div class="case-grid">${list.map(c => caseCard(c, numbers[c.id])).join('')}</div>`
+      : `<div class="empty"><div class="big">◈</div><p>Nenhum caso encontrado.</p></div>`;
+  }
+
+  document.getElementById('searchInput').oninput = e => { homeFilter.q = e.target.value; render(); };
+  document.querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
+    homeFilter.status = ch.dataset.s;
+    document.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x.dataset.s === homeFilter.status));
+    render();
+  });
+  render();
 }
 
-function caseCard(c) {
-  const cover = c.attachments?.find(a => isImage(a)) || c.attachments?.[0];
-  const coverHtml = cover
-    ? (isImage(cover) ? `<img src="${cover.data}" alt="">` : `<span class="glyph">✦</span>`)
-    : '<span class="glyph">✦</span>';
-  const badge = c.free
+// Numeração CASE 001, 002... baseada na ordem de criação
+function caseNumbers(cases) {
+  const sorted = [...cases].sort((a, b) => a.createdAt - b.createdAt);
+  const map = {};
+  sorted.forEach((c, i) => { map[c.id] = 'CASE ' + String(i + 1).padStart(3, '0'); });
+  return map;
+}
+
+function caseCard(c, num) {
+  const price = c.free
     ? '<span class="badge badge-free">Grátis</span>'
     : `<span class="badge badge-paid">${fmtMoney(c.price)}</span>`;
   return `
     <a class="case-card" href="#/caso/${c.id}">
-      <div class="case-cover">${coverHtml}</div>
-      <div class="case-body">
-        <div class="case-title">${esc(c.title)}</div>
-        <div class="case-excerpt">${esc((c.description || '').slice(0, 110))}…</div>
-        <div class="case-meta">
-          ${badge}
-          <span class="case-date">${fmtDate(c.createdAt)}</span>
-        </div>
+      <div class="case-number">${num}</div>
+      <div class="case-title">${esc(c.title)}</div>
+      <div class="case-excerpt">${esc((c.description || '').split('\n')[0])}</div>
+      <div class="case-meta">
+        ${statusBadge(c.status || 'unsolved')}
+        ${price}
       </div>
     </a>`;
 }
@@ -179,22 +242,25 @@ async function viewCase(id) {
     ? `<div class="case-detail-cover"><img src="${coverImg.data}" alt=""></div>`
     : `<div class="case-detail-cover placeholder"><span>✦</span></div>`;
 
+  const num = caseNumbers(cases)[c.id];
   app.innerHTML = `
     <a class="back-link" href="#/">← Voltar aos casos</a>
     ${coverHtml}
     <div class="detail-header">
+      <div class="case-number">${num} · ${esc(c.category || 'HOMICÍDIO')}</div>
       <h1>${esc(c.title)}</h1>
       <div class="detail-meta">
+        ${statusBadge(c.status || 'unsolved')}
         ${c.free ? '<span class="badge badge-free">Grátis</span>' : `<span class="badge badge-paid">${fmtMoney(c.price)}</span>`}
-        · ${esc(c.category || 'Sem categoria')} · ${fmtDate(c.createdAt)} · ${attachments.length} anexo(s)
+        · ${fmtDate(c.createdAt)} · ${attachments.length} anexo(s)
       </div>
     </div>
     <div class="detail-text">${locked ? esc((c.description || '').slice(0, 300)) + '…' : esc(c.description)}</div>
 
     ${locked ? `
       <div class="paywall">
-        <img class="paywall-sigil" src="assets/sigilo-2.jpg" alt="sigilo">
-        <h3>Conteúdo Selado</h3>
+        <img class="paywall-sigil" src="assets/sigilo-4.jpg" alt="sigilo">
+        <h3>Arquivo Restrito</h3>
         <p>Este é um caso pago. Desbloqueie para ver a descrição completa, todos os documentos, fotos e baixar o PDF.</p>
         <div class="price">${fmtMoney(c.price)}</div>
         <button class="btn btn-primary" id="buyBtn">Desbloquear caso</button>
@@ -312,12 +378,20 @@ function viewForm(editId) {
         <div class="form-row">
           <div class="form-group">
             <label>Categoria</label>
-            <input name="category" placeholder="Ex: Clássico, Moderno...">
+            <input name="category" placeholder="Ex: Homicídio, Quarto trancado...">
           </div>
           <div class="form-group">
             <label>Preço (R$)</label>
             <input name="price" type="number" step="0.01" min="0" value="0" placeholder="0,00">
           </div>
+        </div>
+        <div class="form-group">
+          <label>Status da investigação</label>
+          <select name="status">
+            <option value="unsolved">Não resolvido</option>
+            <option value="progress">Em andamento</option>
+            <option value="solved">Resolvido</option>
+          </select>
         </div>
         <div class="form-group checkbox-group">
           <input type="checkbox" name="free" id="freeCheck" checked>
@@ -380,6 +454,7 @@ function viewForm(editId) {
       category: fd.get('category').trim(),
       price: free ? 0 : parseFloat(fd.get('price')) || 0,
       free,
+      status: fd.get('status'),
       description: fd.get('description').trim(),
       createdAt: editId ? (await dbGetAll('cases')).find(c => c.id === editId)?.createdAt || Date.now() : Date.now(),
       attachments: [...pendingFiles]
@@ -398,6 +473,7 @@ function viewForm(editId) {
       f.category.value = c.category || '';
       f.price.value = c.price || 0;
       f.free.checked = c.free;
+      f.status.value = c.status || 'unsolved';
       f.description.value = c.description || '';
       pendingFiles = [...(c.attachments || [])];
       renderUploadList();
