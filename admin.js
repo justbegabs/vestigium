@@ -4,7 +4,7 @@
 const app = document.getElementById('app');
 
 /* ============ Auth ============ */
-const isAdmin = () => sessionStorage.getItem('vestigium_admin') === '1';
+const isAdmin = () => !!sessionStorage.getItem('vestigium_admin_token');
 
 async function checkAdminPassword(pw) {
   try {
@@ -13,10 +13,15 @@ async function checkAdminPassword(pw) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: pw })
     });
-    return (await r.json()).ok === true;
+    const data = await r.json();
+    if (data.ok && data.token) {
+      sessionStorage.setItem('vestigium_admin_token', data.token);
+      return true;
+    }
+    return false;
   } catch {
-    // Sem servidor rodando (modo estático): senha local padrão
-    return pw === 'vestigium';
+    toast('Servidor indisponível. Rode node server.js.');
+    return false;
   }
 }
 
@@ -37,14 +42,20 @@ function viewLogin() {
   document.getElementById('adminLogin').onsubmit = async e => {
     e.preventDefault();
     const ok = await checkAdminPassword(new FormData(e.target).get('pw'));
-    if (ok) { sessionStorage.setItem('vestigium_admin', '1'); viewList(); toast('Acesso liberado.'); }
+    if (ok) { viewList(); toast('Acesso liberado.'); }
     else toast('Senha incorreta.');
   };
 }
 
 /* ============ Lista de casos ============ */
 async function viewList() {
-  const cases = await dbGetAll('cases');
+  let cases;
+  try { cases = await apiAdminCases(); }
+  catch (e) {
+    if (e.message === 'unauthorized') { sessionStorage.removeItem('vestigium_admin_token'); viewLogin(); return; }
+    app.innerHTML = `<div class="empty"><div class="big">◈</div><p>Servidor indisponível.</p></div>`;
+    return;
+  }
   cases.sort((a, b) => b.createdAt - a.createdAt);
   const numbers = caseNumbers(cases);
 
@@ -77,7 +88,7 @@ async function viewList() {
     </div>`;
 
   document.getElementById('logoutBtn').onclick = () => {
-    sessionStorage.removeItem('vestigium_admin');
+    sessionStorage.removeItem('vestigium_admin_token');
     location.hash = '';
     viewLogin();
     toast('Sessão encerrada.');
@@ -85,9 +96,11 @@ async function viewList() {
   document.querySelectorAll('.adm-del').forEach(b => b.onclick = async () => {
     const c = cases.find(x => x.id === b.dataset.id);
     if (confirm(`Excluir "${c.title}" permanentemente?`)) {
-      await dbDelete('cases', c.id);
-      toast('Caso excluído.');
-      viewList();
+      try {
+        await apiDeleteCase(c.id);
+        toast('Caso excluído.');
+        viewList();
+      } catch (e) { toast(e.message === 'unauthorized' ? 'Sessão expirada.' : 'Erro ao excluir.'); }
     }
   });
 }
@@ -149,7 +162,7 @@ function viewForm(editId) {
         <div class="dropzone" id="dropzone">
           <div style="font-size:2rem;color:var(--accent-deep)">✦</div>
           <strong>Clique ou arraste arquivos aqui</strong>
-          <p>Imagens, PDFs, documentos de texto — salvos no navegador</p>
+          <p>Imagens, PDFs, documentos de texto — enviados ao servidor</p>
           <input type="file" id="fileInput" multiple hidden>
         </div>
         <div class="upload-list" id="uploadList"></div>
@@ -192,7 +205,6 @@ function viewForm(editId) {
     const fd = new FormData(e.target);
     const free = fd.get('free') === 'on';
     const caseData = {
-      id: editId || uid(),
       title: fd.get('title').trim(),
       category: fd.get('category').trim(),
       price: free ? 0 : parseFloat(fd.get('price')) || 0,
@@ -201,18 +213,21 @@ function viewForm(editId) {
       solution: fd.get('solution').trim(),
       solutionNote: fd.get('solutionNote').trim(),
       description: fd.get('description').trim(),
-      createdAt: editId ? (await dbGetAll('cases')).find(c => c.id === editId)?.createdAt || Date.now() : Date.now(),
       attachments: [...pendingFiles]
     };
-    await dbPut('cases', caseData);
-    location.hash = '#/';
-    toast('Caso publicado com sucesso!');
+    try {
+      const saved = editId ? await apiUpdateCase(editId, caseData) : await apiCreateCase(caseData);
+      location.hash = '#/';
+      toast('Caso salvo com sucesso!');
+    } catch (e2) {
+      toast(e2.message === 'unauthorized' ? 'Sessão expirada — faça login novamente.' : 'Erro ao salvar.');
+    }
   };
 
   if (isEdit) {
-    editLoaded = dbGetAll('cases').then(cases => {
+    editLoaded = apiAdminCases().then(cases => {
       const c = cases.find(x => x.id === editId);
-      if (!c) return;
+      if (!c) { toast('Caso não encontrado.'); return; }
       const f = document.querySelector('#caseForm');
       f.title.value = c.title;
       f.category.value = c.category || '';
@@ -224,14 +239,14 @@ function viewForm(editId) {
       f.description.value = c.description || '';
       pendingFiles = [...(c.attachments || [])];
       renderUploadList();
-    });
+    }).catch(() => toast('Erro ao carregar caso.'));
   }
 }
 
 /* ============ Router ============ */
 function router() {
   if (!isAdmin()) { viewLogin(); return; }
-  let hash = location.hash || '#/';
+  const hash = location.hash || '#/';
   const mEdit = hash.match(/^#\/editar\/(.+)$/);
   if (mEdit) viewForm(mEdit[1]);
   else if (hash === '#/novo') viewForm(null);
@@ -239,8 +254,4 @@ function router() {
 }
 
 window.addEventListener('hashchange', router);
-
-(async () => {
-  await seedIfEmpty();
-  router();
-})();
+router();

@@ -1,12 +1,16 @@
-/* ENIGMAS — servidor estático + integração Mercado Pago (zero dependências) */
+/* VESTIGIUM — servidor estático + API de casos + Mercado Pago (zero dependências) */
 'use strict';
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = process.env.PORT || 8000;
 const PUBLIC_URL = process.env.PUBLIC_URL || `http://localhost:${PORT}`;
+const DATA_DIR = path.join(__dirname, 'data');
+const CASES_FILE = path.join(DATA_DIR, 'cases.json');
+const UNLOCK_FILE = path.join(DATA_DIR, 'unlocked.json');
 
 // Carrega .env manualmente (sem dependências)
 try {
@@ -18,6 +22,7 @@ try {
 } catch {}
 
 const MP_ACCESS_TOKEN = process.env.MP_ACCESS_TOKEN || '';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'vestigium';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -33,26 +38,123 @@ const MIME = {
   '.pdf': 'application/pdf'
 };
 
+/* ============ Persistência ============ */
+function loadJSON(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function saveJSON(file, data) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+}
+
+// Seeds iniciais (escritos apenas na primeira execução)
+const SEEDS = require('./seed-data.js');
+if (!fs.existsSync(CASES_FILE)) saveJSON(CASES_FILE, SEEDS);
+if (!fs.existsSync(UNLOCK_FILE)) saveJSON(UNLOCK_FILE, {});
+
+// Tokens de sessão do admin (em memória; expira ao reiniciar o servidor)
+const adminTokens = new Set();
+
+/* ============ Helpers HTTP ============ */
 function sendJSON(res, status, obj) {
-  const body = JSON.stringify(obj);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(body);
+  res.end(JSON.stringify(obj));
 }
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', c => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.on('data', c => { data += c; if (data.length > 50e6) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { resolve({}); } });
     req.on('error', reject);
   });
 }
 
+const requireAdmin = req => adminTokens.has(req.headers['x-admin-token']);
+
+// Remove conteúdo restrito de casos pagos
+function publicCase(c) {
+  if (c.free) return c;
+  return { ...c, attachments: [], description: (c.description || '').slice(0, 300), locked: true };
+}
+
+const isValidUnlockToken = (caseId, token) =>
+  !!token && loadJSON(UNLOCK_FILE, {})[caseId] === token;
+
+/* ============ Servidor ============ */
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = decodeURIComponent(url.pathname);
 
-  // ---------- API ----------
+  /* ---------- API: Casos (público) ---------- */
+
+  // Lista pública — casos pagos sem anexos e descrição truncada
+  if (pathname === '/api/cases' && req.method === 'GET') {
+    return sendJSON(res, 200, loadJSON(CASES_FILE, []).map(publicCase));
+  }
+
+  // Detalhe de caso — pago exige token de desbloqueio
+  const mCaseGet = pathname.match(/^\/api\/cases\/([^/]+)$/);
+  if (mCaseGet && req.method === 'GET') {
+    const c = loadJSON(CASES_FILE, []).find(x => x.id === mCaseGet[1]);
+    if (!c) return sendJSON(res, 404, { error: 'not found' });
+    const token = url.searchParams.get('token');
+    if (!c.free && !isValidUnlockToken(c.id, token)) return sendJSON(res, 200, publicCase(c));
+    return sendJSON(res, 200, c);
+  }
+
+  /* ---------- API: Casos (admin) ---------- */
+
+  if (pathname === '/api/admin-check' && req.method === 'POST') {
+    const { password } = await readBody(req);
+    if (password !== ADMIN_PASSWORD) return sendJSON(res, 200, { ok: false });
+    const token = crypto.randomUUID();
+    adminTokens.add(token);
+    return sendJSON(res, 200, { ok: true, token });
+  }
+
+  if (pathname.startsWith('/api/admin/cases')) {
+    if (!requireAdmin(req)) return sendJSON(res, 401, { error: 'unauthorized' });
+    const mId = pathname.match(/^\/api\/admin\/cases\/([^/]+)$/);
+    const cases = loadJSON(CASES_FILE, []);
+
+    if (pathname === '/api/admin/cases' && req.method === 'GET') {
+      return sendJSON(res, 200, cases);
+    }
+    if (pathname === '/api/admin/cases' && req.method === 'POST') {
+      const c = await readBody(req);
+      if (!c.title || !c.description) return sendJSON(res, 400, { error: 'dados inválidos' });
+      const item = {
+        id: c.id || crypto.randomBytes(6).toString('hex'),
+        title: String(c.title), category: String(c.category || ''),
+        price: c.free ? 0 : Number(c.price) || 0,
+        free: !!c.free, status: c.status || 'unsolved',
+        solution: String(c.solution || ''), solutionNote: String(c.solutionNote || ''),
+        description: String(c.description),
+        createdAt: c.createdAt || Date.now(),
+        attachments: Array.isArray(c.attachments) ? c.attachments : []
+      };
+      cases.push(item); saveJSON(CASES_FILE, cases);
+      return sendJSON(res, 200, item);
+    }
+    if (mId && req.method === 'PUT') {
+      const idx = cases.findIndex(x => x.id === mId[1]);
+      if (idx === -1) return sendJSON(res, 404, { error: 'not found' });
+      const c = await readBody(req);
+      cases[idx] = { ...cases[idx], ...c, id: mId[1] };
+      saveJSON(CASES_FILE, cases);
+      return sendJSON(res, 200, cases[idx]);
+    }
+    if (mId && req.method === 'DELETE') {
+      const idx = cases.findIndex(x => x.id === mId[1]);
+      if (idx === -1) return sendJSON(res, 404, { error: 'not found' });
+      cases.splice(idx, 1); saveJSON(CASES_FILE, cases);
+      return sendJSON(res, 200, { ok: true });
+    }
+  }
+
+  /* ---------- API: Mercado Pago ---------- */
+
   if (pathname === '/api/checkout' && req.method === 'POST') {
     if (!MP_ACCESS_TOKEN) {
       return sendJSON(res, 500, { error: 'MP_ACCESS_TOKEN não configurado. Crie um arquivo .env com sua credencial.' });
@@ -70,7 +172,7 @@ const server = http.createServer(async (req, res) => {
         },
         body: JSON.stringify({
           items: [{
-            title: `Caso ENIGMAS: ${title}`,
+            title: `Caso VESTIGIUM: ${title}`,
             quantity: 1,
             unit_price: Number(price),
             currency_id: 'BRL'
@@ -94,23 +196,14 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Webhook do Mercado Pago (notificação de pagamento)
+  // Webhook do Mercado Pago
   if (pathname === '/api/webhook' && req.method === 'POST') {
-    // O MP envia { type: 'payment', data: { id } } — apenas logamos;
-    // a confirmação real acontece via /api/verify no retorno do comprador.
     const body = await readBody(req);
     console.log('[webhook]', JSON.stringify(body));
     return sendJSON(res, 200, { ok: true });
   }
 
-  // Verificação de senha do admin (define ADMIN_PASSWORD no .env)
-  if (pathname === '/api/admin-check' && req.method === 'POST') {
-    const { password } = await readBody(req);
-    const expected = process.env.ADMIN_PASSWORD || 'vestigium';
-    return sendJSON(res, 200, { ok: password === expected });
-  }
-
-  // Confirma status do pagamento após retorno do checkout
+  // Confirma pagamento e emite token de desbloqueio
   if (pathname === '/api/verify' && req.method === 'GET') {
     const paymentId = url.searchParams.get('payment_id');
     if (!paymentId || !MP_ACCESS_TOKEN) {
@@ -121,17 +214,26 @@ const server = http.createServer(async (req, res) => {
         headers: { 'Authorization': `Bearer ${MP_ACCESS_TOKEN}` }
       });
       const payment = await mpRes.json();
+      const approved = payment.status === 'approved';
+      let token = null;
+      if (approved && payment.external_reference) {
+        const unlocked = loadJSON(UNLOCK_FILE, {});
+        token = crypto.randomUUID();
+        unlocked[payment.external_reference] = token;
+        saveJSON(UNLOCK_FILE, unlocked);
+      }
       return sendJSON(res, 200, {
-        approved: payment.status === 'approved',
+        approved,
         status: payment.status,
-        caseId: payment.external_reference
+        caseId: payment.external_reference,
+        token
       });
     } catch (e) {
       return sendJSON(res, 500, { approved: false, error: e.message });
     }
   }
 
-  // ---------- Arquivos estáticos ----------
+  /* ---------- Arquivos estáticos ---------- */
   let filePath = pathname === '/' ? '/index.html' : pathname;
   filePath = path.normalize(path.join(__dirname, filePath));
   if (!filePath.startsWith(__dirname)) {
@@ -145,7 +247,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`ENIGMAS rodando em ${PUBLIC_URL}`);
+  console.log(`VESTIGIUM rodando em ${PUBLIC_URL}`);
+  console.log(`  Site público:  ${PUBLIC_URL}/`);
+  console.log(`  Administração: ${PUBLIC_URL}/admin.html`);
   if (!MP_ACCESS_TOKEN) {
     console.log('⚠  MP_ACCESS_TOKEN não configurado — pagamentos ficarão indisponíveis.');
     console.log('   Crie um arquivo .env com: MP_ACCESS_TOKEN=APP_USR-...');

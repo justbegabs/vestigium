@@ -1,54 +1,53 @@
-/* VESTIGIUM — código compartilhado (IndexedDB, utilitários, preview) */
+/* VESTIGIUM — código compartilhado (API + utilitários + preview) */
 'use strict';
 
-const DB_NAME = 'enigmas_db';
-const DB_VERSION = 1;
-const UNLOCKED_KEY = 'enigmas_unlocked';
+const TOKENS_KEY = 'vestigium_tokens';
 
-/* ============ IndexedDB ============ */
-function openDB() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = e => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains('cases')) {
-        db.createObjectStore('cases', { keyPath: 'id' });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+/* ============ API de casos ============ */
+async function apiGetCases() {
+  const r = await fetch('/api/cases');
+  if (!r.ok) throw new Error('Servidor indisponível');
+  return r.json();
 }
 
-async function dbGetAll(store) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readonly');
-    const req = tx.objectStore(store).getAll();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+async function apiGetCase(id) {
+  const token = getUnlockToken(id);
+  const r = await fetch(`/api/cases/${encodeURIComponent(id)}${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+  if (!r.ok) return null;
+  return r.json();
 }
 
-async function dbPut(store, item) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readwrite');
-    const req = tx.objectStore(store).put(item);
-    req.onsuccess = () => resolve(item);
-    req.onerror = () => reject(req.error);
+async function adminFetch(pathname, method = 'GET', body) {
+  const r = await fetch(pathname, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-admin-token': sessionStorage.getItem('vestigium_admin_token') || ''
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
   });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error('unauthorized');
+  if (!r.ok) throw new Error(data.error || 'Erro no servidor');
+  return data;
 }
 
-async function dbDelete(store, id) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, 'readwrite');
-    const req = tx.objectStore(store).delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
+const apiAdminCases = () => adminFetch('/api/admin/cases');
+const apiCreateCase = c => adminFetch('/api/admin/cases', 'POST', c);
+const apiUpdateCase = (id, c) => adminFetch(`/api/admin/cases/${encodeURIComponent(id)}`, 'PUT', c);
+const apiDeleteCase = id => adminFetch(`/api/admin/cases/${encodeURIComponent(id)}`, 'DELETE');
+
+/* ============ Tokens de desbloqueio (compras) ============ */
+function getUnlockTokens() {
+  try { return JSON.parse(localStorage.getItem(TOKENS_KEY) || '{}'); } catch { return {}; }
 }
+function getUnlockToken(caseId) { return getUnlockTokens()[caseId] || null; }
+function setUnlockToken(caseId, token) {
+  const map = getUnlockTokens();
+  map[caseId] = token;
+  localStorage.setItem(TOKENS_KEY, JSON.stringify(map));
+}
+function isUnlocked(caseId) { return !!getUnlockToken(caseId); }
 
 /* ============ Util ============ */
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -79,15 +78,6 @@ function isPdf(a) { return a.type === 'application/pdf' || /\.pdf$/i.test(a.name
 
 function dataURI(mime, text) {
   return 'data:' + mime + ';charset=utf-8,' + encodeURIComponent(text);
-}
-
-function getUnlocked() {
-  try { return JSON.parse(localStorage.getItem(UNLOCKED_KEY) || '[]'); } catch { return []; }
-}
-function isUnlocked(id) { return getUnlocked().includes(id); }
-function unlockCase(id) {
-  const arr = getUnlocked();
-  if (!arr.includes(id)) { arr.push(id); localStorage.setItem(UNLOCKED_KEY, JSON.stringify(arr)); }
 }
 
 /* ============ Status / numeração ============ */
@@ -150,71 +140,5 @@ function previewAttachment(a) {
   modal.onclick = e => { if (e.target === modal) close(); };
   document.addEventListener('keydown', function esc2(e) {
     if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc2); }
-  });
-}
-
-/* ============ Seed ============ */
-async function seedIfEmpty() {
-  const cases = await dbGetAll('cases');
-  if (cases.length) return;
-  const now = Date.now();
-  await dbPut('cases', {
-    id: 'seed1',
-    title: 'O Último Álibi',
-    price: 0,
-    free: true,
-    category: 'Homicídio',
-    status: 'unsolved',
-    solution: 'Testemunha',
-    solutionNote: 'A testemunha "confirmou" uma versão que não poderia ter presenciado — ela estava na cena, não do lado de fora. Ela é a cúmplice.',
-    description: `Fragmentos de uma história inconclusiva.\n\nO suspeito apresentou três versões diferentes do mesmo álibi em depoimentos separados por apenas 40 minutos. A única testemunha confirma uma das versões — mas não deveria poder ter visto nada.\n\nReconstrua a linha do tempo e encontre a contradição.`,
-    createdAt: now - 86400000 * 6,
-    attachments: [
-      { id: uid(), name: 'depoimento_1.txt', type: 'text/plain', size: 300, data: dataURI('text/plain', 'DEPOIMENTO #1 — "Eu estava no teatro das 20h às 23h. Vi a peça inteira. Tenho o ingresso comigo."') },
-      { id: uid(), name: 'depoimento_2.txt', type: 'text/plain', size: 300, data: dataURI('text/plain', 'DEPOIMENTO #2 — "Cheguei ao teatro às 20h30. Perdi o começo da peça porque o trânsito estava parado."') }
-    ]
-  });
-  await dbPut('cases', {
-    id: 'seed2',
-    title: 'Quarto 07',
-    price: 9.90,
-    free: false,
-    category: 'Quarto trancado',
-    status: 'progress',
-    solution: 'Camareira',
-    solutionNote: 'A camareira tinha a cópia da chave mestra e entrou antes do check-in. "Sr. Ninguém" já estava morto quando a porta foi trancada por dentro.',
-    description: `Um ambiente. Diversas inconsistências.\n\nO corpo foi encontrado no quarto 07 do hotel decaído. Porta trancada por dentro, janelas lacradas. Ainda assim, alguém saiu — ou nunca entrou.\n\nAnalise a planta e os registros para resolver.`,
-    createdAt: now - 86400000 * 4,
-    attachments: [
-      { id: uid(), name: 'registro_hotel.txt', type: 'text/plain', size: 250, data: dataURI('text/plain', 'REGISTRO DO HOTEL — Quarto 07 ocupado por "Sr. Ninguém" (documento falso). Pagamento em dinheiro. Último serviço de quarto: 19h40.') }
-    ]
-  });
-  await dbPut('cases', {
-    id: 'seed3',
-    title: 'Vozes no Arquivo',
-    price: 0,
-    free: true,
-    category: 'Evidência sonora',
-    status: 'solved',
-    solution: 'O sócio',
-    solutionNote: 'O sócio da vítima era quem "sabia demais" sobre o depósito. O áudio 03 gravou a própria confissão.',
-    description: `Mensagens que revelam mais do que parecem.\n\nTrês gravações recuperadas de um celular danificado. A voz da vítima fala de "encontros" e de alguém que "sabia demais".\n\nCaso resolvido — confira a resolução nos anexos.`,
-    createdAt: now - 86400000 * 2,
-    attachments: [
-      { id: uid(), name: 'transcricao.txt', type: 'text/plain', size: 320, data: dataURI('text/plain', 'TRANSCRIÇÃO — Áudio 03\n\n"...ele descobriu o que eu fazia no depósito. Se ele abrir a boca, eu perco tudo. Amanhã eu resolvo isso."') }
-    ]
-  });
-  await dbPut('cases', {
-    id: 'seed4',
-    title: 'Sem Testemunhas',
-    price: 14.90,
-    free: false,
-    category: 'Homicídio',
-    status: 'unsolved',
-    solution: 'Moradora do 302',
-    solutionNote: 'A moradora do 302 descreveu o cheiro de perfume na cena — algo que só quem entrou no apartamento saberia.',
-    description: `Quatro relatos. Uma verdade.\n\nQuatro moradores do prédio alegam não ter visto nada — mas cada um descreve um detalhe impossível de conhecer sem ter estado na cena.\n\nCruze os depoimentos e descubra quem mente.`,
-    createdAt: now - 86400000,
-    attachments: []
   });
 }

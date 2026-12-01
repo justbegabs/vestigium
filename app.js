@@ -6,7 +6,12 @@ let homeFilter = { q: '', status: 'all' };
 
 /* ============ Home ============ */
 async function viewHome() {
-  const cases = await dbGetAll('cases');
+  let cases;
+  try { cases = await apiGetCases(); }
+  catch {
+    app.innerHTML = `<div class="empty"><div class="big">◈</div><p>Servidor indisponível. Rode <code>node server.js</code> ou INICIAR-SITE.bat.</p></div>`;
+    return;
+  }
   cases.sort((a, b) => b.createdAt - a.createdAt);
   const numbers = caseNumbers(cases);
 
@@ -66,12 +71,17 @@ function caseCard(c, num) {
 
 /* ============ Detalhe do caso ============ */
 async function viewCase(id) {
-  const cases = await dbGetAll('cases');
-  const c = cases.find(x => x.id === id);
+  let cases, c;
+  try {
+    cases = await apiGetCases();
+    c = await apiGetCase(id);
+  } catch {
+    app.innerHTML = `<div class="empty"><div class="big">◈</div><p>Servidor indisponível.</p></div>`;
+    return;
+  }
   if (!c) { app.innerHTML = `<div class="empty"><div class="big">◈</div><p>Caso não encontrado.</p><a class="btn btn-ghost" href="#/" style="margin-top:14px">Voltar</a></div>`; return; }
 
-  const unlocked = isUnlocked(c.id);
-  const locked = !c.free && !unlocked;
+  const locked = !c.free && c.locked === true;
   const attachments = c.attachments || [];
   const images = attachments.filter(isImage);
   const docs = attachments.filter(a => !isImage(a));
@@ -209,8 +219,8 @@ async function viewCase(id) {
       try {
         const r = await fetch(`/api/verify?payment_id=${encodeURIComponent(payment_id)}`);
         const v = await r.json();
-        if (v.approved && v.caseId === c.id) {
-          unlockCase(c.id);
+        if (v.approved && v.caseId === c.id && v.token) {
+          setUnlockToken(c.id, v.token);
           toast('Pagamento aprovado! Caso desbloqueado.');
         } else {
           toast('Pagamento não aprovado (' + (v.status || 'pendente') + ').');
@@ -339,6 +349,5 @@ window.addEventListener('hashchange', router);
     };
     history.replaceState(null, '', location.pathname + '#/caso/' + qs.get('c'));
   }
-  await seedIfEmpty();
   router();
 })();
