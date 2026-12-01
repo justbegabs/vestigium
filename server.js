@@ -114,6 +114,110 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const pathname = decodeURIComponent(url.pathname);
 
+  /* ---------- API: Config pública ---------- */
+  if (pathname === '/api/config' && req.method === 'GET') {
+    return sendJSON(res, 200, { googleClientId: GOOGLE_CLIENT_ID || null });
+  }
+
+  /* ---------- API: Auth ---------- */
+
+  // Registro com email + senha
+  if (pathname === '/api/auth/register' && req.method === 'POST') {
+    const { name, email, password } = await readBody(req);
+    if (!name || !email || !password || password.length < 6) {
+      return sendJSON(res, 400, { error: 'Preencha nome, email e senha (mín. 6 caracteres).' });
+    }
+    const users = loadJSON(USERS_FILE, []);
+    const mail = String(email).toLowerCase().trim();
+    if (users.find(u => u.email === mail)) {
+      return sendJSON(res, 400, { error: 'Este email já possui uma conta.' });
+    }
+    const salt = crypto.randomBytes(16).toString('hex');
+    const user = {
+      id: crypto.randomUUID(),
+      name: String(name).trim().slice(0, 80),
+      email: mail,
+      passHash: hashPassword(password, salt),
+      salt,
+      provider: 'password',
+      unlocked: [],
+      createdAt: Date.now()
+    };
+    users.push(user); saveJSON(USERS_FILE, users);
+    return sendJSON(res, 200, { token: createSession(user.id), user: publicUser(user) });
+  }
+
+  // Login com email + senha
+  if (pathname === '/api/auth/login' && req.method === 'POST') {
+    const { email, password } = await readBody(req);
+    const user = loadJSON(USERS_FILE, []).find(u => u.email === String(email).toLowerCase().trim());
+    if (!user || user.provider !== 'password' || hashPassword(password || '', user.salt) !== user.passHash) {
+      return sendJSON(res, 401, { error: 'Email ou senha incorretos.' });
+    }
+    return sendJSON(res, 200, { token: createSession(user.id), user: publicUser(user) });
+  }
+
+  // Login com Google (ID token do Google Identity Services)
+  if (pathname === '/api/auth/google' && req.method === 'POST') {
+    if (!GOOGLE_CLIENT_ID) return sendJSON(res, 500, { error: 'GOOGLE_CLIENT_ID não configurado.' });
+    const { credential } = await readBody(req);
+    if (!credential) return sendJSON(res, 400, { error: 'Token ausente.' });
+    try {
+      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+      const info = await r.json();
+      if (!r.ok || info.aud !== GOOGLE_CLIENT_ID || info.email_verified !== 'true') {
+        return sendJSON(res, 401, { error: 'Token do Google inválido.' });
+      }
+      const users = loadJSON(USERS_FILE, []);
+      const mail = info.email.toLowerCase();
+      let user = users.find(u => u.email === mail);
+      if (!user) {
+        user = {
+          id: crypto.randomUUID(), name: info.name || mail.split('@')[0],
+          email: mail, provider: 'google', googleSub: info.sub,
+          unlocked: [], createdAt: Date.now()
+        };
+        users.push(user); saveJSON(USERS_FILE, users);
+      }
+      return sendJSON(res, 200, { token: createSession(user.id), user: publicUser(user) });
+    } catch (e) {
+      return sendJSON(res, 500, { error: 'Falha ao validar com o Google.', detail: e.message });
+    }
+  }
+
+  // Dados do usuário logado
+  if (pathname === '/api/me' && req.method === 'GET') {
+    const user = sessionUser(req);
+    if (!user) return sendJSON(res, 401, { error: 'unauthorized' });
+    return sendJSON(res, 200, { user: publicUser(user) });
+  }
+
+  // Logout
+  if (pathname === '/api/auth/logout' && req.method === 'POST') {
+    const auth = req.headers['authorization'] || '';
+    const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+    if (token) {
+      const sessions = loadJSON(SESSIONS_FILE, {});
+      delete sessions[token];
+      saveJSON(SESSIONS_FILE, sessions);
+    }
+    return sendJSON(res, 200, { ok: true });
+  }
+
+  // Vincula desbloqueio de compra à conta do usuário
+  if (pathname === '/api/me/unlock' && req.method === 'POST') {
+    const user = sessionUser(req);
+    if (!user) return sendJSON(res, 401, { error: 'Faça login para registrar a compra.' });
+    const { caseId, token } = await readBody(req);
+    if (!isValidUnlockToken(caseId, token)) {
+      return sendJSON(res, 400, { error: 'Token de desbloqueio inválido.' });
+    }
+    const users = loadJSON(USERS_FILE, []);
+    const u = users.find(x => x.id === user.id);
+    if (!u.unlocked.includes(caseId)) { u.unlocked.push(caseId); saveJSON(USERS_FILE, u); }
+    return sendJSON(res, 200, { ok: true });
+  }
+
   /* ---------- API: Casos (público) ---------- */
 
   // Lista pública — casos pagos sem anexos e descrição truncada
@@ -127,7 +231,11 @@ const server = http.createServer(async (req, res) => {
     const c = loadJSON(CASES_FILE, []).find(x => x.id === mCaseGet[1]);
     if (!c) return sendJSON(res, 404, { error: 'not found' });
     const token = url.searchParams.get('token');
-    if (!c.free && !isValidUnlockToken(c.id, token)) return sendJSON(res, 200, publicCase(c));
+    const user = sessionUser(req);
+    const accountUnlocked = user && (user.unlocked || []).includes(c.id);
+    if (!c.free && !accountUnlocked && !isValidUnlockToken(c.id, token)) {
+      return sendJSON(res, 200, publicCase(c));
+    }
     return sendJSON(res, 200, c);
   }
 
