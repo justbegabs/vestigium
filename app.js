@@ -86,6 +86,11 @@ async function viewCase(id) {
   const images = attachments.filter(isImage);
   const docs = attachments.filter(a => !isImage(a));
 
+  // Perguntas do enigma (novo formato) ou solução única (legado)
+  const questions = (c.questions && c.questions.length)
+    ? c.questions
+    : (c.solution ? [{ question: 'Quem é o culpado?', answer: c.solution, note: c.solutionNote }] : []);
+
   const coverImg = images[0];
   const coverHtml = coverImg
     ? `<div class="case-detail-cover"><img src="${coverImg.data}" alt=""></div>`
@@ -119,16 +124,7 @@ async function viewCase(id) {
         <button class="btn btn-primary" id="zipBtn">✦ Baixar arquivos do caso (.zip)</button>
       </div>
 
-      ${c.solution ? `
-      <div class="guess-panel">
-        <h3 class="section-title" style="margin-top:0">◈ Sua conclusão</h3>
-        <p>Quem é o culpado? Digite o nome e confirme para verificar.</p>
-        <div class="guess-row">
-          <input class="search-input" id="guessInput" placeholder="Nome do culpado...">
-          <button class="btn btn-primary" id="guessBtn">Verificar</button>
-        </div>
-        <div id="guessResult"></div>
-      </div>` : ''}
+      ${renderQuestions(questions)}
 
       ${images.length ? `<h3 class="section-title">◈ Fotos (${images.length})</h3><div class="attach-grid">
         ${images.map(a => `
@@ -173,17 +169,19 @@ async function viewCase(id) {
       if (a) previewAttachment(a);
     });
 
-  // Verificação de culpado
-  const guessBtn = document.getElementById('guessBtn');
-  if (guessBtn) guessBtn.onclick = () => {
-    const g = document.getElementById('guessInput').value;
-    const res = document.getElementById('guessResult');
-    if (!g.trim()) return;
-    const ok = normalize(g) === normalize(c.solution);
-    res.innerHTML = ok
-      ? `<div class="guess-ok">✓ Correto! <strong>${esc(c.solution)}</strong> é o culpado.<br><span style="font-size:.85rem">${esc(c.solutionNote || 'Caso encerrado. Excelente investigação.')}</span></div>`
-      : `<div class="guess-fail">✕ Incorreto. Analise os vestígios novamente.</div>`;
-  };
+  // Verificação das perguntas do enigma
+  document.querySelectorAll('.guess-check').forEach(btn =>
+    btn.onclick = () => {
+      const i = +btn.dataset.q;
+      const q = questions[i];
+      const input = document.getElementById(`guessInput-${i}`);
+      const res = document.getElementById(`guessResult-${i}`);
+      if (!input.value.trim()) return;
+      const ok = normalize(input.value) === normalize(q.answer);
+      res.innerHTML = ok
+        ? `<div class="guess-ok">✓ Correto! <strong>${esc(q.answer)}</strong><br><span style="font-size:.85rem">${esc(q.note || 'Resposta certa. Excelente investigação.')}</span></div>`
+        : `<div class="guess-fail">✕ Incorreto. Analise os vestígios novamente.</div>`;
+    });
 
   // Compra via Mercado Pago
   const buyBtn = document.getElementById('buyBtn');
@@ -235,6 +233,22 @@ async function viewCase(id) {
 
   const zipBtn = document.getElementById('zipBtn');
   if (zipBtn) zipBtn.onclick = () => exportZip(c);
+}
+
+/* Renderiza os painéis de perguntas do enigma */
+function renderQuestions(questions) {
+  if (!questions.length) return '';
+  return `
+    <h3 class="section-title">◈ Suas conclusões</h3>
+    ${questions.map((q, i) => `
+      <div class="guess-panel">
+        <p><strong>Pergunta ${i + 1}:</strong> ${esc(q.question)}</p>
+        <div class="guess-row">
+          <input class="search-input" id="guessInput-${i}" placeholder="Sua resposta...">
+          <button class="btn btn-primary guess-check" data-q="${i}">Verificar</button>
+        </div>
+        <div id="guessResult-${i}"></div>
+      </div>`).join('')}`;
 }
 
 /* ============ Exportar ZIP com os anexos do caso ============ */
