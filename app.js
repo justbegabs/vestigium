@@ -3,6 +3,116 @@
 
 const app = document.getElementById('app');
 let homeFilter = { q: '', status: 'all' };
+let currentUser = null;
+
+/* ============ Auth (login / registro / Google) ============ */
+function updateUserChip() {
+  const box = document.getElementById('userBox');
+  if (!box) return;
+  if (currentUser) {
+    box.innerHTML = `<span class="user-chip" title="${esc(currentUser.email)}">◆ ${esc(currentUser.name)}</span>
+      <button class="nav-link" id="logoutLink" style="background:none;border:none;cursor:pointer">Sair</button>`;
+    document.getElementById('logoutLink').onclick = async () => {
+      try { await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }); } catch {}
+      setSessionToken(null); currentUser = null;
+      location.reload();
+    };
+  } else {
+    box.innerHTML = '';
+  }
+}
+
+function showAuthForm(mode) {
+  const isLogin = mode === 'login';
+  app.innerHTML = `
+    <div class="form-card" style="max-width:440px">
+      <h2>${isLogin ? 'Entrar no Vestigium' : 'Criar conta'}</h2>
+      <p style="color:var(--text-muted);font-size:.9rem;margin-bottom:18px">
+        ${isLogin ? 'Acesse com sua conta para investigar os casos.' : 'Crie sua conta gratuita para acessar os casos.'}
+      </p>
+      <form id="authForm">
+        ${!isLogin ? `<div class="form-group"><label>Nome</label><input name="name" required placeholder="Seu nome"></div>` : ''}
+        <div class="form-group"><label>Email</label><input name="email" type="email" required placeholder="voce@exemplo.com"></div>
+        <div class="form-group"><label>Senha</label><input name="password" type="password" required minlength="6" placeholder="mínimo 6 caracteres"></div>
+        <button type="submit" class="btn btn-primary btn-block">${isLogin ? 'Entrar' : 'Criar conta'}</button>
+      </form>
+      <div class="auth-divider"><span>ou</span></div>
+      <div id="googleBtn" style="display:flex;justify-content:center;min-height:44px"></div>
+      <p style="text-align:center;margin-top:16px;font-size:.9rem">
+        <a href="#" id="switchMode" style="color:var(--accent-bright)">
+          ${isLogin ? 'Não tem conta? Criar uma' : 'Já tem conta? Entrar'}
+        </a>
+      </p>
+    </div>`;
+
+  document.getElementById('switchMode').onclick = e => {
+    e.preventDefault();
+    showAuthForm(isLogin ? 'register' : 'login');
+  };
+
+  document.getElementById('authForm').onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = { email: fd.get('email'), password: fd.get('password') };
+    if (!isLogin) body.name = fd.get('name');
+    try {
+      const r = await fetch(`/api/auth/${isLogin ? 'login' : 'register'}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await r.json();
+      if (!r.ok) { toast(data.error || 'Erro de autenticação.'); return; }
+      setSessionToken(data.token);
+      currentUser = data.user;
+      updateUserChip();
+      toast(`Bem-vindo, ${data.user.name}!`);
+      viewHome();
+    } catch { toast('Servidor indisponível.'); }
+  };
+
+  // Botão "Entrar com Google"
+  initGoogleButton();
+}
+
+async function initGoogleButton() {
+  const el = document.getElementById('googleBtn');
+  try {
+    const cfg = await (await fetch('/api/config')).json();
+    if (!cfg.googleClientId) {
+      el.innerHTML = `<span style="color:var(--text-muted);font-size:.8rem">Login com Google indisponível (configure GOOGLE_CLIENT_ID)</span>`;
+      return;
+    }
+    const tryInit = () => {
+      if (!window.google?.accounts?.id) { setTimeout(tryInit, 300); return; }
+      google.accounts.id.initialize({
+        client_id: cfg.googleClientId,
+        callback: async resp => {
+          const r = await fetch('/api/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ credential: resp.credential })
+          });
+          const data = await r.json();
+          if (!r.ok) { toast(data.error || 'Falha no login Google.'); return; }
+          setSessionToken(data.token);
+          currentUser = data.user;
+          updateUserChip();
+          toast(`Bem-vindo, ${data.user.name}!`);
+          viewHome();
+        }
+      });
+      google.accounts.id.renderButton(el, { theme: 'filled_black', size: 'large', text: 'continue_with', locale: 'pt-BR', width: 320 });
+    };
+    tryInit();
+  } catch {
+    el.innerHTML = `<span style="color:var(--text-muted);font-size:.8rem">Servidor indisponível.</span>`;
+  }
+}
+
+async function viewAuth() {
+  showAuthForm('login');
+}
 
 /* ============ Home ============ */
 async function viewHome() {
@@ -219,6 +329,16 @@ async function viewCase(id) {
         const v = await r.json();
         if (v.approved && v.caseId === c.id && v.token) {
           setUnlockToken(c.id, v.token);
+          // Vincula a compra à conta (desbloqueio em qualquer dispositivo)
+          if (currentUser) {
+            try {
+              await fetch('/api/me/unlock', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...authHeaders() },
+                body: JSON.stringify({ caseId: c.id, token: v.token })
+              });
+            } catch {}
+          }
           toast('Pagamento aprovado! Caso desbloqueado.');
         } else {
           toast('Pagamento não aprovado (' + (v.status || 'pendente') + ').');
@@ -349,5 +469,12 @@ window.addEventListener('hashchange', router);
     };
     history.replaceState(null, '', location.pathname + '#/caso/' + qs.get('c'));
   }
-  router();
+  // Login obrigatório para acessar o site
+  if (getSessionToken()) {
+    currentUser = await apiGetMe();
+    if (!currentUser) setSessionToken(null); // sessão expirada
+  }
+  updateUserChip();
+  if (!currentUser) viewAuth();
+  else router();
 })();
