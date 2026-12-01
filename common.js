@@ -2,17 +2,33 @@
 'use strict';
 
 const TOKENS_KEY = 'vestigium_tokens';
+const SESSION_KEY = 'vestigium_session';
+
+/* ============ Sessão do usuário ============ */
+const getSessionToken = () => localStorage.getItem(SESSION_KEY);
+const setSessionToken = t => t ? localStorage.setItem(SESSION_KEY, t) : localStorage.removeItem(SESSION_KEY);
+
+function authHeaders() {
+  const t = getSessionToken();
+  return t ? { 'Authorization': `Bearer ${t}` } : {};
+}
+
+async function apiGetMe() {
+  const r = await fetch('/api/me', { headers: authHeaders() });
+  if (!r.ok) return null;
+  return (await r.json()).user;
+}
 
 /* ============ API de casos ============ */
 async function apiGetCases() {
-  const r = await fetch('/api/cases');
+  const r = await fetch('/api/cases', { headers: authHeaders() });
   if (!r.ok) throw new Error('Servidor indisponível');
   return r.json();
 }
 
 async function apiGetCase(id) {
   const token = getUnlockToken(id);
-  const r = await fetch(`/api/cases/${encodeURIComponent(id)}${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+  const r = await fetch(`/api/cases/${encodeURIComponent(id)}${token ? `?token=${encodeURIComponent(token)}` : ''}`, { headers: authHeaders() });
   if (!r.ok) return null;
   return r.json();
 }
