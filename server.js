@@ -11,6 +11,8 @@ const PUBLIC_URL = process.env.PUBLIC_URL || `http://localhost:${PORT}`;
 const DATA_DIR = path.join(__dirname, 'data');
 const CASES_FILE = path.join(DATA_DIR, 'cases.json');
 const UNLOCK_FILE = path.join(DATA_DIR, 'unlocked.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
 
 // Carrega .env manualmente (sem dependências)
 try {
@@ -23,6 +25,7 @@ try {
 
 const MP_ACCESS_TOKEN = process.env.MP_ACCESS_TOKEN || '';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'vestigium';
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -51,9 +54,34 @@ function saveJSON(file, data) {
 const SEEDS = require('./seed-data.js');
 if (!fs.existsSync(CASES_FILE)) saveJSON(CASES_FILE, SEEDS);
 if (!fs.existsSync(UNLOCK_FILE)) saveJSON(UNLOCK_FILE, {});
+if (!fs.existsSync(USERS_FILE)) saveJSON(USERS_FILE, []);
+if (!fs.existsSync(SESSIONS_FILE)) saveJSON(SESSIONS_FILE, {});
 
 // Tokens de sessão do admin (em memória; expira ao reiniciar o servidor)
 const adminTokens = new Set();
+
+/* ============ Auth de usuários ============ */
+const hashPassword = (pw, salt) =>
+  crypto.scryptSync(String(pw), salt, 32).toString('hex');
+
+function createSession(userId) {
+  const token = crypto.randomUUID();
+  const sessions = loadJSON(SESSIONS_FILE, {});
+  sessions[token] = { userId, created: Date.now() };
+  saveJSON(SESSIONS_FILE, sessions);
+  return token;
+}
+
+function sessionUser(req) {
+  const auth = req.headers['authorization'] || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) return null;
+  const s = loadJSON(SESSIONS_FILE, {})[token];
+  if (!s) return null;
+  return loadJSON(USERS_FILE, []).find(u => u.id === s.userId) || null;
+}
+
+const publicUser = u => ({ id: u.id, name: u.name, email: u.email, unlocked: u.unlocked || [] });
 
 /* ============ Helpers HTTP ============ */
 function sendJSON(res, status, obj) {
