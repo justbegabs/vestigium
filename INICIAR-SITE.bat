@@ -9,9 +9,11 @@ if not exist ".env" (
   exit /b 1
 )
 echo.
-echo  ENIGMAS rodando em http://localhost:8000
-echo  Feche esta janela para parar o site.
+echo  VESTIGIUM rodando em http://localhost:8000
+echo  Auto-sync com GitHub ativo (alteracoes enviadas automaticamente).
+echo  Feche esta janela para parar tudo.
 echo.
+start /min "" cmd /c "node sync.js"
 start "" http://localhost:8000
 node server.js
 pause
