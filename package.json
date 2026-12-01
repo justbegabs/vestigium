@@ -1,0 +1,9 @@
+{
+  "name": "site-enigmas",
+  "version": "1.0.0",
+  "description": "Site de casos de assassinato com pagamento via Mercado Pago",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
