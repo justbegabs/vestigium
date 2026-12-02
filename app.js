@@ -8,17 +8,36 @@ let currentUser = null;
 /* ============ Auth (login / registro / Google) ============ */
 function updateUserChip() {
   const box = document.getElementById('userBox');
-  if (!box) return;
-  if (currentUser) {
-    box.innerHTML = `<span class="user-chip" title="${esc(currentUser.email)}">◆ ${esc(currentUser.name)}</span>
-      <button class="nav-link" id="logoutLink" style="background:none;border:none;cursor:pointer">Sair</button>`;
-    document.getElementById('logoutLink').onclick = async () => {
-      try { await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }); } catch {}
-      setSessionToken(null); currentUser = null;
-      location.reload();
+  const access = document.getElementById('accessName');
+  if (access) access.textContent = currentUser ? currentUser.name.toUpperCase().replace(/\s+/g, '_') : 'INVESTIGADOR';
+  if (box) box.innerHTML = '';
+
+  const perfil = document.getElementById('perfilNav');
+  if (perfil && currentUser) {
+    perfil.onclick = () => {
+      const modal = document.createElement('div');
+      modal.className = 'modal-backdrop';
+      modal.innerHTML = `
+        <div class="modal" style="max-width:380px">
+          <div class="modal-head"><span class="modal-title">Perfil</span><button class="modal-close">✕</button></div>
+          <div class="modal-body" style="text-align:center">
+            <div style="font-size:2.4rem;color:var(--accent-deep)">◉</div>
+            <div style="font-weight:700;color:#fff;font-size:1.1rem;margin:10px 0 4px">${esc(currentUser.name)}</div>
+            <div style="color:var(--text-muted);font-size:.85rem;margin-bottom:6px">${esc(currentUser.email)}</div>
+            <div style="color:var(--text-muted);font-size:.8rem;margin-bottom:18px">Casos desbloqueados: ${(currentUser.unlocked || []).length}</div>
+            <button class="btn btn-danger btn-block" id="logoutBtnModal">Sair da conta</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+      const close = () => modal.remove();
+      modal.querySelector('.modal-close').onclick = close;
+      modal.onclick = e => { if (e.target === modal) close(); };
+      modal.querySelector('#logoutBtnModal').onclick = async () => {
+        try { await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders() }); } catch {}
+        setSessionToken(null); currentUser = null;
+        location.reload();
+      };
     };
-  } else {
-    box.innerHTML = '';
   }
 }
 
@@ -114,7 +133,7 @@ async function viewAuth() {
   showAuthForm('login');
 }
 
-/* ============ Home ============ */
+/* ============ Home (dashboard) ============ */
 async function viewHome() {
   let cases;
   try { cases = await apiGetCases(); }
@@ -125,21 +144,112 @@ async function viewHome() {
   cases.sort((a, b) => b.createdAt - a.createdAt);
   const numbers = caseNumbers(cases);
 
-  app.innerHTML = `
-    <section class="hero">
-      <div class="panel-label">Central de Investigação</div>
-      <h1>Fragmentos da verdade.</h1>
-      <p>Acesse os arquivos, examine os vestígios e reconstrua aquilo que foi perdido.</p>
-    </section>
-    <div class="search-panel">
-      <div class="panel-label"><span>Busca de Arquivos</span><span class="search-icon">⌕</span></div>
-      <input class="search-input" id="searchInput" placeholder="Pesquisar casos, vestígios..." value="${esc(homeFilter.q)}">
-      <div class="filter-chips">
-        <button class="chip ${homeFilter.status === 'all' ? 'active' : ''}" data-s="all">Todos</button>
-        <button class="chip ${homeFilter.status === 'unsolved' ? 'active' : ''}" data-s="unsolved">Não resolvidos</button>
-        <button class="chip chip-solved ${homeFilter.status === 'solved' ? 'active' : ''}" data-s="solved">Resolvidos</button>
+  const total = cases.length;
+  const solved = cases.filter(c => c.status === 'solved').length;
+  const progress = cases.filter(c => c.status === 'progress').length;
+  const unsolved = total - solved - progress;
+  const featured = cases.slice(0, 3);
+  const dossier = cases[0];
+
+  // Evidências recentes = anexos mais recentes (por data do caso)
+  const recentEvidence = cases
+    .flatMap(c => (c.attachments || []).map(a => ({ ...a, caseTitle: c.title, date: c.createdAt })))
+    .slice(0, 4);
+
+  const featCard = (c, num) => {
+    const img = (c.attachments || []).find(isImage);
+    return `
+    <a class="feat-card" href="#/caso/${c.id}">
+      <div class="feat-head">
+        <span class="feat-num">CASO ${num.replace('CASE ', '#')}</span>
+        ${statusBadge(c.status || 'unsolved')}
       </div>
+      <div class="f-title">${esc(c.title)}</div>
+      <div class="f-sub">${esc((c.description || '').split('\n')[0].slice(0, 60))}…</div>
+      <div class="feat-cover">${img ? `<img src="${img.data}" alt="">` : `<span class="glyph">✦</span>`}</div>
+      <div class="feat-link">VER DETALHES →</div>
+    </a>`;
+  };
+
+  const connNodes = `
+    <div class="conn-node" style="left:12%;top:15%">▤</div>
+    <div class="conn-node" style="right:14%;top:10%">◉</div>
+    <div class="conn-node" style="left:8%;bottom:15%">▣</div>
+    <div class="conn-node" style="right:10%;bottom:20%">▣</div>
+    <div class="conn-node" style="left:38%;top:5%">▤</div>
+    <div class="conn-node" style="right:35%;bottom:8%">◉</div>
+    <div class="conn-node center" style="left:calc(50% - 28px);top:calc(50% - 28px)">◈</div>`;
+
+  const dImg = dossier && (dossier.attachments || []).find(isImage);
+
+  app.innerHTML = `
+    <div class="hero-banner" id="top">
+      <div class="hb-label">BEM-VINDO AO</div>
+      <h1>VESTIGIUM</h1>
+      <div class="hb-tag">Análise. Conecte. Resolva.</div>
     </div>
+
+    <div class="search-row">
+      <input class="search-input" id="searchInput" placeholder="Pesquisar casos, nomes, locais, evidências..." value="${esc(homeFilter.q)}">
+      <select class="search-select" id="statusFilter">
+        <option value="all" ${homeFilter.status === 'all' ? 'selected' : ''}>Todos</option>
+        <option value="unsolved" ${homeFilter.status === 'unsolved' ? 'selected' : ''}>Não resolvidos</option>
+        <option value="solved" ${homeFilter.status === 'solved' ? 'selected' : ''}>Resolvidos</option>
+      </select>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-card st-cases"><div class="stat-label"><span class="st-ico">▣</span> Casos Totais</div><div class="stat-value">${total}</div></div>
+      <div class="stat-card st-solved"><div class="stat-label"><span class="st-ico">✓</span> Resolvidos</div><div class="stat-value">${solved}</div></div>
+      <div class="stat-card st-progress"><div class="stat-label"><span class="st-ico">◔</span> Em Andamento</div><div class="stat-value">${progress}</div></div>
+      <div class="stat-card st-archived"><div class="stat-label"><span class="st-ico">▥</span> Não Resolvidos</div><div class="stat-value">${unsolved}</div></div>
+    </div>
+
+    ${featured.length ? `
+    <div class="section-head" id="destSec"><span class="sh-title">Destaques</span><a href="#casosSec" onclick="document.getElementById('casosSec').scrollIntoView({behavior:'smooth'});return false">VER TODOS →</a></div>
+    <div class="feat-grid">${featured.map(c => featCard(c, numbers[c.id])).join('')}</div>` : ''}
+
+    ${dossier ? `
+    <div class="bottom-grid">
+      <div class="panel">
+        <div class="panel-head"><span><span class="ph-ico">▤</span> Dossiê do Caso</span><span>CASO ${numbers[dossier.id].replace('CASE ', '#')}</span></div>
+        <div class="dossier-title">${esc(dossier.title)}</div>
+        <div class="dossier-date">${fmtDate(dossier.createdAt)}</div>
+        <div class="dossier-body">
+          <div class="dossier-photo">${dImg ? `<img src="${dImg.data}" alt="">` : `<span class="glyph">✦</span>`}</div>
+          <div class="dossier-stats">
+            <div class="ds-row"><span>Status</span><span>${statusBadge(dossier.status || 'unsolved')}</span></div>
+            <div class="ds-row"><span>Categoria</span><span>${esc(dossier.category || '—')}</span></div>
+            <div class="ds-row"><span>Perguntas</span><span>${(dossier.questions || []).length || (dossier.solution ? 1 : 0)}</span></div>
+            <div class="ds-row"><span>Evidências</span><span>${(dossier.attachments || []).length}</span></div>
+          </div>
+        </div>
+        <div class="dossier-desc">${esc((dossier.description || '').split('\n').filter(Boolean).slice(1, 3).join(' ') || (dossier.description || '').slice(0, 200))}</div>
+        <a class="btn btn-primary btn-block" href="#/caso/${dossier.id}">ACESSAR O CASO →</a>
+      </div>
+      <div>
+        <div class="panel" id="conexSec">
+          <div class="panel-head"><span><span class="ph-ico">✦</span> Quadro de Conexões</span></div>
+          <div class="conn-canvas">${connNodes}</div>
+          <div class="conn-legend"><span class="lg-p">Pessoas</span><span class="lg-l">Locais</span><span class="lg-e">Evidências</span><span class="lg-v">Eventos</span></div>
+        </div>
+        <div class="panel evidence-list" id="evidSec">
+          <div class="panel-head"><span><span class="ph-ico">▣</span> Evidências Recentes</span><a href="#casosSec" style="color:var(--text-muted);font-size:.68rem;text-decoration:none">VER TODAS →</a></div>
+          ${recentEvidence.length ? recentEvidence.map(a => `
+            <div class="ev-item">
+              <div class="ev-thumb">${isImage(a) ? `<img src="${a.data}" alt="">` : isPdf(a) ? '◆' : '◇'}</div>
+              <div>
+                <div class="ev-name">${esc(a.name)}</div>
+                <div class="ev-meta">Arquivo · ${esc(a.caseTitle)}</div>
+              </div>
+              <span class="ev-date">${fmtDate(a.date)}</span>
+            </div>`).join('')
+          : '<div class="ev-item"><span class="ev-meta">Nenhuma evidência registrada.</span></div>'}
+        </div>
+      </div>
+    </div>` : ''}
+
+    <div class="section-head" id="casosSec"><span class="sh-title">Casos</span></div>
     <div id="caseGrid"></div>
   `;
 
@@ -147,7 +257,7 @@ async function viewHome() {
     const q = homeFilter.q.toLowerCase();
     const list = cases.filter(c =>
       (homeFilter.status === 'all' || c.status === homeFilter.status || (homeFilter.status === 'unsolved' && !c.status)) &&
-      (!q || (c.title + ' ' + c.description).toLowerCase().includes(q))
+      (!q || (c.title + ' ' + c.description + ' ' + (c.category || '')).toLowerCase().includes(q))
     );
     document.getElementById('caseGrid').innerHTML = list.length
       ? `<div class="case-grid">${list.map(c => caseCard(c, numbers[c.id])).join('')}</div>`
@@ -155,11 +265,17 @@ async function viewHome() {
   }
 
   document.getElementById('searchInput').oninput = e => { homeFilter.q = e.target.value; render(); };
-  document.querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
-    homeFilter.status = ch.dataset.s;
-    document.querySelectorAll('.chip').forEach(x => x.classList.toggle('active', x.dataset.s === homeFilter.status));
-    render();
-  });
+  document.getElementById('statusFilter').onchange = e => { homeFilter.status = e.target.value; render(); };
+
+  // Sidebar scroll
+  document.querySelectorAll('.sn-item[data-scroll]').forEach(el =>
+    el.onclick = e => {
+      e.preventDefault();
+      const target = document.getElementById(el.dataset.scroll);
+      if (target) target.scrollIntoView({ behavior: 'smooth' });
+      document.querySelectorAll('.sn-item').forEach(x => x.classList.remove('active'));
+      el.classList.add('active');
+    });
   render();
 }
 
