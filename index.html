@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VESTIGIUM — Astral Case System</title>
+<title>VESTIGIUM — Astral Investigation System</title>
 <link rel="icon" type="image/jpeg" href="assets/sigilo-4.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,31 +12,44 @@
 </head>
 <body>
 
-<header class="site-header">
-  <div class="container header-inner">
-    <a href="#/" class="logo">
-      <img src="assets/sigilo-4.jpg" alt="sigilo">
-      <span class="logo-text">
-        <strong>VESTIGIUM</strong>
-        <em>ASTRAL CASE SYSTEM</em>
-      </span>
-    </a>
-    <nav>
-      <a href="#/" class="nav-link">Casos</a>
+<aside class="sidebar">
+  <a href="#/" class="sidebar-logo">
+    <img src="assets/sigilo-4.jpg" alt="sigilo">
+    <span>VESTIGIUM</span>
+  </a>
+  <nav class="sidebar-nav">
+    <a href="#/" class="sn-item" data-scroll="top"><span class="sn-ico">⌂</span> Início</a>
+    <a href="#/" class="sn-item" data-scroll="casosSec"><span class="sn-ico">⌕</span> Casos</a>
+    <a href="#/" class="sn-item" data-scroll="evidSec"><span class="sn-ico">▤</span> Evidências</a>
+    <a href="#/" class="sn-item" data-scroll="conexSec"><span class="sn-ico">◈</span> Conexões</a>
+    <a href="#/" class="sn-item" data-scroll="destSec"><span class="sn-ico">▣</span> Arquivos</a>
+    <span class="sn-item" id="perfilNav"><span class="sn-ico">◉</span> Perfil</span>
+    <a href="/admin.html" class="sn-item"><span class="sn-ico">⚙</span> Configurações</a>
+  </nav>
+  <div class="sidebar-foot">
+    <span class="sf-star">✦</span>
+    <p>Toda pista conduz a uma verdade.</p>
+  </div>
+</aside>
+
+<div class="main-wrap">
+  <header class="topbar">
+    <span class="tb-left">VESTIGIUM // ASTRAL INVESTIGATION SYSTEM</span>
+    <span class="tb-right">
       <span id="userBox"></span>
-      <span class="status-online">● ONLINE</span>
-    </nav>
-  </div>
-</header>
+      <span class="tb-access">ACESSO: <b id="accessName">INVESTIGADOR</b></span>
+      <span class="tb-avatar">◉</span>
+    </span>
+  </header>
 
-<main id="app" class="container"></main>
+  <main id="app"></main>
 
-<footer class="site-footer">
-  <div class="container footer-inner">
-    <span class="foot-left">VST / SYSTEM 01.0</span>
-    <span class="foot-right">RESTRICTED ACCESS</span>
-  </div>
-</footer>
+  <footer class="sys-footer">
+    <span class="sf-left"><span class="sf-dot">●</span> SISTEMA ONLINE <b>v1.0.0</b></span>
+    <span class="sf-mid">✦</span>
+    <span class="sf-right">VESTIGIUM · INVESTIGAÇÃO · VERDADE</span>
+  </footer>
+</div>
 
 <!-- JSZip para baixar anexos do caso em .zip -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
